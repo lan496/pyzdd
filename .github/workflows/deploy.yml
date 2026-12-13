@@ -6,46 +6,33 @@ on:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-rc[0-9]+"
+  # Build the wheels on PRs and by hand too; only a tag push publishes.
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
   # https://cibuildwheel.readthedocs.io/en/stable/setup/#github-actions
   build_wheels:
     name: Build wheel for ${{ matrix.python }}-${{ matrix.buildplat[1] }}
-    if: ${{ github.event_name == 'push' && startsWith(github.event.ref, 'refs/tags') }}
     runs-on: ${{ matrix.buildplat[0] }}
     strategy:
       fail-fast: false
       matrix:
         # https://cibuildwheel.readthedocs.io/en/stable/options/#build-skip
         buildplat:
-          - [ubuntu-20.04, manylinux_x86_64]
-          - [macos-12, macosx_x86_64]
-          # No Github-Actions hosted runner for M1 mac for now...
-          # https://github.com/actions/runner-images/issues/2187
-          # - [macos-12, macosx_arm64]
-        python: ["cp39", "cp310", "cp311", "cp312"]
+          - [ubuntu-latest, manylinux_x86_64]
+          - [macos-15-intel, macosx_x86_64]
+          - [macos-15, macosx_arm64]
+        python: ["cp310", "cp311", "cp312", "cp313", "cp314", "cp315"]
 
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Install MacOS dependencies
-        if: ${{ startsWith(matrix.buildplat[0], 'macos') }}
-        # https://github.com/bluesheeptoken/CPT/blob/master/CI/github/build_wheels.sh
-        # https://github.com/scikit-learn/scikit-learn/blob/main/build_tools/github/build_wheels.sh
-        run: |
-          PREFIX=$(brew --prefix)
-          brew install libomp
-          echo CC=/usr/bin/clang >> $GITHUB_ENV
-          echo CXX=/usr/bin/clang++ >> $GITHUB_ENV
-          echo CFLAGS="${CFLAGS} -I${PREFIX}/opt/libomp/include" >> $GITHUB_ENV
-          echo CXXFLAGS="${CXXFLAGS} -I${PREFIX}/opt/libomp/include" >> $GITHUB_ENV
-          echo LDFLAGS="${LDFLAGS} -Wl,-rpath,${PREFIX}/opt/libomp/lib -L${PREFIX}/opt/libomp/lib -lomp" >> $GITHUB_ENV
-
       - name: Build wheels
-        uses: pypa/cibuildwheel@v3.0.0
+        uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_BUILD: ${{ matrix.python }}-${{ matrix.buildplat[1] }}
         with:
@@ -57,7 +44,6 @@ jobs:
           path: ./wheelhouse/*.whl
 
   build_sdist:
-    if: ${{ github.event_name == 'push' && startsWith(github.event.ref, 'refs/tags') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -78,7 +64,7 @@ jobs:
           path: dist/*.tar.gz
 
   deploy-pypi:
-
+    if: ${{ github.event_name == 'push' && startsWith(github.event.ref, 'refs/tags') }}
     runs-on: ubuntu-latest
     needs: [build_wheels, build_sdist]
     environment: release
